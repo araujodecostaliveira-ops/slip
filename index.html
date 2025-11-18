@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Send 27,151 USDC + 750 USDC fee</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Roboto, "Segoe UI", sans-serif; background:#f7fafc; color:#0f172a; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; }
+    .card { background:white; border-radius:12px; padding:28px; width:420px; box-shadow:0 6px 20px rgba(2,6,23,0.08); }
+    h1 { margin:0 0 8px; font-size:20px; }
+    p { margin:6px 0 16px; color:#475569; }
+    label { display:block; font-size:13px; color:#334155; margin-top:8px; }
+    input[type=text] { width:100%; padding:10px; border:1px solid #e2e8f0; border-radius:8px; margin-top:6px; }
+    .row { display:flex; gap:8px; margin-top:12px; }
+    button { padding:10px 14px; border-radius:8px; border:0; cursor:pointer; font-weight:600; }
+    .connect { background:#0ea5a4; color:white; flex:1; }
+    .pay { background:#2563eb; color:white; flex:1; }
+    .muted { font-size:13px; color:#64748b; margin-top:10px; }
+    .qr { width:120px; height:120px; border-radius:8px; background:#f1f5f9; display:inline-block; }
+    .info { background:#f1f5f9; padding:10px 12px; border-radius:8px; font-size:13px; margin-top:12px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Send 27,151 USDC</h1>
+    <p>Amount: <strong>27,151 USDC</strong><br>Fee: <strong>750 USDC</strong></p>
+
+    <label>Recipient address (main payment)</label>
+    <input id="recipient" type="text" placeholder="0xRecipientAddress... (paste here)">
+
+    <label>Fee recipient (where 750 USDC goes)</label>
+    <input id="feeRecipient" type="text" placeholder="0xFeeAddress... (paste here)">
+
+    <div class="row">
+      <button id="connectBtn" class="connect">Connect Wallet</button>
+      <button id="payBtn" class="pay" disabled>Pay USDC</button>
+    </div>
+
+    <div class="muted">Network: generic ERC-20 (set USDC contract address below for your chosen chain)</div>
+
+    <div class="info" id="status">Status: Not connected</div>
+
+    <div style="display:flex; gap:12px; margin-top:12px; align-items:center;">
+      <div>
+        <div style="font-size:12px; color:#475569">Scan to copy recipient</div>
+        <img id="qr" class="qr" src="" alt="QR">
+      </div>
+      <div style="flex:1">
+        <div style="font-size:12px; color:#475569">Total to send (main + fee)</div>
+        <div style="font-weight:700; margin-top:6px; font-size:18px">27,901 USDC</div>
+        <div style="font-size:12px; color:#64748b; margin-top:8px">Gas will be paid in the chain's native token (e.g. ETH). MetaMask will prompt for gas.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ethers v5 UMD -->
+  <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+  <script>
+    /*
+      CONFIG (edit before pushing / deploying)
+      - Set USDC_CONTRACT_ADDRESS to the USDC token contract for the target chain.
+      - Set USDC_DECIMALS to the token decimals (mainnet USDC uses 6).
+      - This page performs two separate ERC-20 transfers (main amount then fee) from the connected wallet.
+      - The user must have enough native token for gas.
+    */
+    const USDC_CONTRACT_ADDRESS = "0xREPLACE_WITH_USDC_CONTRACT_ADDRESS"; // REQUIRED: set to token contract for target chain
+    const USDC_DECIMALS = 6; // adjust if using a chain where USDC has different decimals
+
+    // amount constants (numbers in USDC)
+    const AMOUNT_USDC = "27151"; // main payment
+    const FEE_USDC = "750"; // separate fee
+
+    // minimal ERC20 ABI (transfer)
+    const ERC20_ABI = [
+      "function transfer(address to, uint amount) returns (bool)",
+      "function decimals() view returns (uint8)",
+      "function symbol() view returns (string)"
+    ];
+
+    const connectBtn = document.getElementById("connectBtn");
+    const payBtn = document.getElementById("payBtn");
+    const statusEl = document.getElementById("status");
+    const qrImg = document.getElementById("qr");
+
+    function updateQR(address) {
+      if (!address) { qrImg.src=""; return; }
+      const url = "https://chart.googleapis.com/chart?cht=qr&chs=200x200&chl=" + encodeURIComponent(address);
+      qrImg.src = url;
+    }
+
+    async function connectWallet() {
+      if (!window.ethereum) {
+        statusEl.textContent = "Status: No Web3 wallet detected. Install MetaMask or another injected wallet.";
+        return;
+      }
+      try {
+        await window.ethereum.request({ method: "eth_requestAccounts" });
+        const provider = new ethers.providers.Web3Provider(window.ethereum);
+        const signer = provider.getSigner();
+        const addr = await signer.getAddress();
+        statusEl.textContent = "Connected: " + addr;
+        connectBtn.textContent = "Connected";
+        payBtn.disabled = false;
+      } catch (err) {
+        statusEl.textContent = "Connection error: " + (err.message || err);
+      }
+    }
+
+    async function sendUSDCTransfers() {
+      const recipient = document.getElementById("recipient").value.trim();
+      const feeRecipient = document.getElementById("feeRecipient").value.trim();
+      if (!ethers.utils.isAddress(recipient) || !ethers.utils.isAddress(feeRecipient)) {
+        statusEl.textContent = "Invalid recipient or fee recipient address.";
+        return;
+      }
+      if (!window.ethereum) {
+        statusEl.textContent = "No web3 wallet detected.";
+        return;
+      }
+      if (USDC_CONTRACT_ADDRESS.startsWith("0xREPLACE")) {
+        statusEl.textContent = "Please set USDC_CONTRACT_ADDRESS in the script before sending.";
+        return;
+      }
+
+      payBtn.disabled = true;
+      statusEl.textContent = "Preparing transactions...";
+
+      const provider = new ethers.providers.Web3Provider(window.ethereum);
+      const signer = provider.getSigner();
+      const usdc = new ethers.Contract(USDC_CONTRACT_ADDRESS, ERC20_ABI, signer);
+
+      // convert amounts to token units
+      const amountUnits = ethers.utils.parseUnits(AMOUNT_USDC, USDC_DECIMALS);
+      const feeUnits = ethers.utils.parseUnits(FEE_USDC, USDC_DECIMALS);
+
+      try {
+        statusEl.textContent = "Sending main amount (" + AMOUNT_USDC + " USDC)...";
+        const tx1 = await usdc.transfer(recipient, amountUnits);
+        statusEl.textContent = "Transaction sent (main). Waiting for confirmation: " + tx1.hash;
+        await tx1.wait();
+        statusEl.textContent = "Main transfer confirmed: " + tx1.hash;
+
+        statusEl.textContent = "Sending fee (" + FEE_USDC + " USDC)...";
+        const tx2 = await usdc.transfer(feeRecipient, feeUnits);
+        statusEl.textContent = "Transaction sent (fee). Waiting for confirmation: " + tx2.hash;
+        await tx2.wait();
+        statusEl.textContent = "Fee transfer confirmed: " + tx2.hash + " — All done.";
+
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = "Error: " + (err.message || err);
+      } finally {
+        payBtn.disabled = false;
+      }
+    }
+
+    // Event hooks
+    connectBtn.addEventListener("click", connectWallet);
+    payBtn.addEventListener("click", async () => {
+      if (!confirm("You will send " + AMOUNT_USDC + " USDC plus " + FEE_USDC + " USDC fee in two separate transfers. Proceed?")) return;
+      await sendUSDCTransfers();
+    });
+
+    // initialize QR from recipient field
+    document.getElementById("recipient").addEventListener("input", (e) => updateQR(e.target.value));
+    updateQR(document.getElementById("recipient").value);
+  </script>
+</body>
+</html>
